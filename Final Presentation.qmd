@@ -1,0 +1,195 @@
+---
+title: "Unstructured Data Final Project README"
+format: gfm
+execute: 
+  warning: false
+  message: false
+  errors: false
+jupyter: python3
+---
+### Introduction 
+
+As graduation approaches, my parents will be visiting South Bend before I complete my program. Rather than selecting restaurants based only on star ratings, I developed a data-driven approach to identify the Top 10 restaurants using unstructured review data.
+
+In this project, restaurant information and review text were collected through the Yelp Developer API. Because the API allows access to only three reviews per business, I decideded to collect data from 200 restaurants to increase the breadth of customer feedback analyzed.
+
+### Import
+
+```{python}
+import os
+import time
+import random
+import requests
+import pandas as pd
+```
+
+### Created APP and get API key from Yelp Fusion API
+```{python}
+LOCATION = "South Bend, IN"
+TERM = "restaurants"          
+TARGET_BUSINESSES = 200      
+
+API_KEY = "_Nm1kKIYvq7Mm-6EMQNVllVBeFSaczQoWzqpd7oK_n0sh9v2NPzSRz14gWfCTLOGcKT6zNls9jIBJti2R1WSWPL-qTWa6a5wYNuq1D6GRClXQvH9MajM63fmgyWWaXYx"
+HEADERS = {"Authorization": f"Bearer {API_KEY}"}
+```
+
+### Get business data from Yelp API
+```{python}
+all_businesses = []
+offset = 0
+
+while len(all_businesses) < 200:
+    url = "https://api.yelp.com/v3/businesses/search"
+
+    params = {
+        "term": TERM,
+        "location": LOCATION,
+        "limit": 50,
+        "offset": offset
+    }
+
+    response = requests.get(url, headers=HEADERS, params=params, timeout=30)
+
+    data = response.json()
+    print(data)
+
+    businesses = data.get("businesses", [])
+    if len(businesses) == 0:
+        break
+
+    all_businesses.extend(businesses)
+    offset += 50
+
+    time.sleep(random.uniform(0.5, 1.0))
+
+print("Restaurants:", len(all_businesses))
+```
+
+```{python}
+import time, random
+import pandas as pd
+import requests
+
+business_ids = [b["id"] for b in all_businesses]
+
+rows = []
+
+for biz_id in business_ids:
+    url = f"https://api.yelp.com/v3/businesses/{biz_id}/reviews"
+    try:
+        resp = requests.get(url, headers=HEADERS, timeout=30)
+        data = resp.json()
+
+        if "error" in data:
+            continue
+
+        for r in data.get("reviews", []):
+            rows.append({
+                "business_id": biz_id,
+                "review_rating": r.get("rating"),
+                "text": r.get("text", "")
+            })
+
+        time.sleep(random.uniform(0.5, 1.0))
+
+    except:
+        continue
+
+reviews_df = pd.DataFrame(rows)
+print("Total reviews:", len(reviews_df))
+reviews_df.head()
+
+```
+
+The dataset was collected using the Yelp Developer API and includes restaurant information and customer reviews for restaurants located in South Bend. The final dataset contains 557 individual reviews across multiple restaurants, with each record including the business ID, customer star rating (on a 1–5 scale), and the corresponding review text. 
+
+### Sentiment Analysis based on the review text using VADER
+```{python}
+from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
+
+vader = SentimentIntensityAnalyzer()
+
+reviews_df["sentiment_vader"] = reviews_df["text"].apply(
+    lambda statement: vader.polarity_scores(statement)["compound"]
+)
+
+reviews_df["sentiment_vader"].head()
+reviews_df["sentiment_vader"].describe()
+
+```
+
+VADER sentiment analysis was applied to convert textual review data into quantitative sentiment scores. These scores were aggregated at the restaurant level to rank restaurants according to overall customer sentiment.
+
+Looking at the VADER sentiment results, the overall tone of the 557 restaurant reviews is clearly positive. The average compound score is about 0.55, and the median is even higher at 0.74, which suggests that most customers express fairly strong positive emotions in their reviews. While there are a few negative reviews, as shown by the minimum score of -0.90, they represent a small portion of the dataset. In fact, 75% of the reviews have sentiment scores above 0.34, and many are close to 0.90, indicating highly positive language. Overall, the sentiment distribution suggests that restaurants in South Bend are generally viewed favorably by customers.
+
+### Form a dataframe and figure the top 10 restaurants with the highest average sentiment score
+```{python}
+biz_df = pd.DataFrame([{
+    "business_id": b["id"],
+    "name": b["name"]
+} for b in all_businesses])
+```
+
+```{python}
+score_df = reviews_df.groupby("business_id")["sentiment_vader"].mean().reset_index()
+
+score_df = score_df.merge(
+    biz_df[["business_id", "name"]],
+    on="business_id",
+    how="left"
+)
+
+top10 = score_df.sort_values("sentiment_vader", ascending=False).head(10)
+```
+
+```{python}
+top10_ids = top10["business_id"].tolist()
+top10_reviews = reviews_df[
+    reviews_df["business_id"].isin(top10_ids)
+]
+```
+
+```{python}
+top10_reviews = top10_reviews.merge(
+    biz_df[["business_id", "name"]],
+    on="business_id",
+    how="left"
+)
+```
+
+```{python}
+top10_reviews_sorted = top10_reviews.sort_values(
+    "sentiment_vader",
+    ascending=False
+)
+
+top10_reviews_sorted[["name", "sentiment_vader", "text"]]
+
+```
+
+### Explore the most frequently used positive words in the reviews of the top 10 restaurants
+```{python}
+import re
+import pandas as pd
+
+vader = SentimentIntensityAnalyzer()
+vader_lexicon = vader.lexicon
+```
+
+```{python}
+all_text = " ".join(top10_reviews_sorted["text"].astype(str)).lower()
+words = re.findall(r'\b\w+\b', all_text)
+```
+
+```{python}
+emotion_words = [w for w in words if w in vader_lexicon]
+positive_words = [w for w in emotion_words if vader_lexicon[w] > 0]
+```
+
+```{python}
+pd.Series(positive_words).value_counts().head(15)
+```
+
+To better understand what drives the sentiment results, I examined emotionally weighted words based on VADER’s sentiment lexicon. Among the most frequent positive words were “great,” “good,” “delicious,” “friendly,” and “amazing,” indicating that customers frequently highlight both food quality and service experience. This pattern reinforces the overall positive sentiment distribution and suggests that customer satisfaction is largely driven by positive experiential factors.
+
+In conclusion, this project shows how unstructured review data can be transformed into meaningful insights using sentiment analysis. By applying VADER to Yelp review data, I identified the Top 10 restaurants in South Bend based on overall customer sentiment. The results indicate that positive emotional is related to food quality, service, and overall experience—drives customer satisfaction, highlighting how sentiment analysis can capture nuances beyond simple star ratings.
