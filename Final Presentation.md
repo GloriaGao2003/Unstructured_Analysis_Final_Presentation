@@ -110,18 +110,6 @@ reviews_df.head()
 
     Total reviews: 559
 
-<div>
-<style scoped>
-    .dataframe tbody tr th:only-of-type {
-        vertical-align: middle;
-    }
-&#10;    .dataframe tbody tr th {
-        vertical-align: top;
-    }
-&#10;    .dataframe thead th {
-        text-align: right;
-    }
-</style>
 
 |  | business_id | review_rating | text |
 |----|----|----|----|
@@ -226,18 +214,6 @@ top10_reviews_sorted = top10_reviews.sort_values(
 top10_reviews_sorted[["name", "sentiment_vader", "text"]]
 ```
 
-<div>
-<style scoped>
-    .dataframe tbody tr th:only-of-type {
-        vertical-align: middle;
-    }
-&#10;    .dataframe tbody tr th {
-        vertical-align: top;
-    }
-&#10;    .dataframe thead th {
-        text-align: right;
-    }
-</style>
 
 |  | name | sentiment_vader | text |
 |----|----|----|----|
